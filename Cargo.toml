@@ -1,0 +1,11 @@
+[package]
+name = "superpi-rs"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bytemuck = "1.25.1"
+cpu-time = "1.0.0"
+
+[features]
+quiet_out = []
