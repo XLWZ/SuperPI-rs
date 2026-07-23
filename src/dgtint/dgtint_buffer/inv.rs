@@ -216,7 +216,9 @@ fn inv_init(
 ) {
     out.sign = insgn;
     let mut outexp = -inexp;
-    let mut din = 1f64 / unexp_mp2d(n, radix, indigits, &out.digits);
+    // Resolve input pointer once.
+    let p_in = indigits.map_or(out.digits.as_ptr(), |r| r.as_ptr());
+    let mut din = 1f64 / unexp_mp2d(n, radix, p_in);
     while din < 1f64 {
         din *= radix as f64;
         outexp -= 1;
@@ -237,7 +239,8 @@ fn sqrt_init(
     out.sign = 1;
     out_rev.sign = 1;
     let mut outexp = inexp;
-    let mut din = unexp_mp2d(n, radix, indigits, &out.digits);
+    let p_in = indigits.map_or(out.digits.as_ptr(), |r| r.as_ptr());
+    let mut din = unexp_mp2d(n, radix, p_in);
     if outexp % 2 != 0 {
         din *= radix as f64;
         outexp -= 1;
@@ -285,21 +288,14 @@ fn unexp_d2mp(n: usize, radix: i32, mut din: f64, out: &mut [DgtInt]) {
     }
 }
 
-fn unexp_mp2d(n: usize, radix: i32, input: Option<&[DgtInt]>, fallback: &[DgtInt]) -> f64 {
-    macro_rules! read {
-        ($src:expr, $idx: expr) => {
-            if let Some(r) = $src {
-                r[$idx] as f64
-            } else {
-                fallback[$idx] as f64
-            }
-        };
-    }
-
+fn unexp_mp2d(n: usize, radix: i32, p_in: *const DgtInt) -> f64 {
     let d1_radix = 1f64 / radix as f64;
     let mut dout = 0f64;
-    for j in (0..n).rev() {
-        dout = d1_radix * dout + read!(input, j);
+    // Safety: caller guarantees p_in points to n valid elements.
+    unsafe {
+        for j in (0..n).rev() {
+            dout = d1_radix * dout + *p_in.add(j) as f64;
+        }
     }
     dout
 }
@@ -378,22 +374,11 @@ fn sqrt_newton(
     tmp.squh_use_in1fft(n, radix, tmp1fft, nfft);
     tmp.sub(n, radix, input, None);
     /* ---- get precision ---- */
-    let (_insgn, inexp) = match input {
-        Some(r) => (r.sign, r.exp),
-        None => (inout.sign, inout.exp),
-    };
-    macro_rules! read {
-        ($src: expr, $idx: expr) => {
-            if let Some(r) = $src {
-                r[$idx]
-            } else {
-                inout.digits[$idx]
-            }
-        };
-    }
-    let indigits = input.map(|r| &*r.digits);
+    // Resolve input pointer once for the single digit comparison.
+    let inexp = input.map_or(inout.exp, |r| r.exp);
+    let in_d0 = input.map_or(inout.digits[0], |r| r.digits[0]);
     let mut prc = inexp - tmp.exp;
-    if read!(indigits, 0) > tmp.digits[0] {
+    if in_d0 > tmp.digits[0] {
         prc += 1;
     }
     if tmp.sign == 0 {

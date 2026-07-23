@@ -10,3 +10,8 @@ cpu-time = "1.0.0"
 
 [features]
 quiet_out = []
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"

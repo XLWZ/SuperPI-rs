@@ -41,32 +41,30 @@ impl DgtIntBuffer {
                     * unsgn_cmp(
                         n,
                         self.exp,
-                        Some(&self.digits),
+                        self.digits.as_ptr(),
                         in2.exp,
-                        Some(&in2.digits),
-                        &self.digits,
+                        in2.digits.as_ptr(),
                     )
             }
         }
     }
 
     pub fn add(&mut self, n: usize, radix: i32, in1: Option<&Self>, in2: Option<&Self>) {
-        let (sgn1, exp1) = match in1 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let (sgn2, exp2) = match in2 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
+        let sgn1 = in1.map_or(self.sign, |r| r.sign);
+        let exp1 = in1.map_or(self.exp, |r| r.exp);
+        let sgn2 = in2.map_or(self.sign, |r| r.sign);
+        let exp2 = in2.map_or(self.exp, |r| r.exp);
+
+        // Resolve Option<&Self> to raw pointers ONCE at function entry.
+        // When None, the input aliases with self — raw pointers handle this safely
+        // because the algorithms process digits in reverse order.
+        let p1 = in1.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
+        let p2 = in2.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
+        let po = self.digits.as_mut_ptr();
 
         let mut expdif = exp1 - exp2;
         let mut outexp = if expdif < 0 { exp2 } else { exp1 };
         let mut outsgn = sgn1 * sgn2;
-
-        let digits1 = in1.map(|r| &*r.digits);
-        let digits2 = in2.map(|r| &*r.digits);
-        let out_digits = &mut self.digits;
 
         if outsgn >= 0 {
             outsgn = if outsgn > 0 {
@@ -77,16 +75,16 @@ impl DgtIntBuffer {
                 sgn1 + sgn2
             };
             outexp += if expdif >= 0 {
-                unexp_add(n, radix, expdif as usize, digits1, digits2, out_digits)
+                unexp_add(n, radix, expdif as usize, p1, p2, po)
             } else {
-                unexp_add(n, radix, (-expdif) as usize, digits2, digits1, out_digits)
+                unexp_add(n, radix, (-expdif) as usize, p2, p1, po)
             };
         } else {
-            outsgn = unsgn_cmp(n, exp1, digits1, exp2, digits2, out_digits);
+            outsgn = unsgn_cmp(n, exp1, p1, exp2, p2);
             expdif = if outsgn >= 0 {
-                unexp_sub(n, radix, expdif as usize, digits1, digits2, out_digits) as i32
+                unexp_sub(n, radix, expdif as usize, p1, p2, po) as i32
             } else {
-                unexp_sub(n, radix, (-expdif) as usize, digits2, digits1, out_digits) as i32
+                unexp_sub(n, radix, (-expdif) as usize, p2, p1, po) as i32
             };
             outexp -= expdif;
             outsgn *= sgn1;
@@ -102,22 +100,18 @@ impl DgtIntBuffer {
     }
 
     pub fn sub(&mut self, n: usize, radix: i32, in1: Option<&Self>, in2: Option<&Self>) {
-        let (sgn1, exp1) = match in1 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let (sgn2, exp2) = match in2 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
+        let sgn1 = in1.map_or(self.sign, |r| r.sign);
+        let exp1 = in1.map_or(self.exp, |r| r.exp);
+        let sgn2 = in2.map_or(self.sign, |r| r.sign);
+        let exp2 = in2.map_or(self.exp, |r| r.exp);
+
+        let p1 = in1.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
+        let p2 = in2.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
+        let po = self.digits.as_mut_ptr();
 
         let mut expdif = exp1 - exp2;
         let mut outexp = if expdif < 0 { exp2 } else { exp1 };
         let mut outsgn = sgn1 * sgn2;
-
-        let digits1 = in1.map(|r| &*r.digits);
-        let digits2 = in2.map(|r| &*r.digits);
-        let out_digits = &mut self.digits;
 
         if outsgn <= 0 {
             outsgn = if outsgn < 0 {
@@ -128,16 +122,16 @@ impl DgtIntBuffer {
                 sgn1 - sgn2
             };
             outexp += if expdif >= 0 {
-                unexp_add(n, radix, expdif as usize, digits1, digits2, out_digits)
+                unexp_add(n, radix, expdif as usize, p1, p2, po)
             } else {
-                unexp_add(n, radix, (-expdif) as usize, digits2, digits1, out_digits)
+                unexp_add(n, radix, (-expdif) as usize, p2, p1, po)
             }
         } else {
-            outsgn = unsgn_cmp(n, exp1, digits1, exp2, digits2, out_digits);
+            outsgn = unsgn_cmp(n, exp1, p1, exp2, p2);
             expdif = if outsgn >= 0 {
-                unexp_sub(n, radix, expdif as usize, digits1, digits2, out_digits) as i32
+                unexp_sub(n, radix, expdif as usize, p1, p2, po) as i32
             } else {
-                unexp_sub(n, radix, (-expdif) as usize, digits2, digits1, out_digits) as i32
+                unexp_sub(n, radix, (-expdif) as usize, p2, p1, po) as i32
             };
             outexp -= expdif;
             outsgn *= sgn1;
@@ -153,30 +147,18 @@ impl DgtIntBuffer {
     }
 }
 
-fn unsgn_cmp(
-    n: usize,
-    exp1: i32,
-    digits1: Option<&[DgtInt]>,
-    exp2: i32,
-    digits2: Option<&[DgtInt]>,
-    fallback: &[DgtInt],
-) -> i8 {
+/// Compare absolute values. Returns 1, -1, or 0.
+/// Uses raw pointers — callers must ensure pointers are valid for `n` elements.
+fn unsgn_cmp(n: usize, exp1: i32, p1: *const DgtInt, exp2: i32, p2: *const DgtInt) -> i8 {
     match exp1.cmp(&exp2) {
         Ordering::Greater => 1,
         Ordering::Less => -1,
         Ordering::Equal => {
             for i in 0..n {
-                let digit1 = if let Some(s) = digits1 {
-                    s[i] as i32
-                } else {
-                    fallback[i] as i32
-                };
-                let digit2 = if let Some(s) = digits2 {
-                    s[i] as i32
-                } else {
-                    fallback[i] as i32
-                };
-                match digit1.cmp(&digit2) {
+                // Safety: callers guarantee p1/p2 point to buffers of at least n elements.
+                let d1 = unsafe { *p1.add(i) } as i32;
+                let d2 = unsafe { *p2.add(i) } as i32;
+                match d1.cmp(&d2) {
                     Ordering::Greater => return 1,
                     Ordering::Less => return -1,
                     Ordering::Equal => continue,
@@ -187,101 +169,101 @@ fn unsgn_cmp(
     }
 }
 
+/// Add two unsigned digit arrays. Follows the C implementation's branch-free
+/// carry convention: carry ∈ {0, -1}, digit = x - (radix & carry).
+/// Returns the final carry (0 or -1), which the caller negates for exponent adjustment.
 fn unexp_add(
     n: usize,
     radix: i32,
     expdif: usize,
-    in1: Option<&[DgtInt]>,
-    in2: Option<&[DgtInt]>,
-    out: &mut [DgtInt],
+    in1: *const DgtInt,
+    in2: *const DgtInt,
+    out: *mut DgtInt,
 ) -> i32 {
     let expdif = expdif.min(n);
-    let mut carry = 0;
+    // carry is 0 or -1 (matching C: carry = x >= radix ? -1 : 0)
+    let mut carry: i32 = 0;
 
-    macro_rules! read {
-        ($src:expr, $idx:expr) => {
-            if let Some(s) = $src {
-                s[$idx] as i32
-            } else {
-                out[$idx] as i32
+    // Safety: callers guarantee in1/in2/out point to valid buffers of n elements.
+    // The algorithm processes digits from high to low, so in-place aliasing is safe.
+    unsafe {
+        if expdif == 0 && *in1.add(0) as i32 + *in2.add(0) as i32 >= radix {
+            let mut x = *in1.add(n - 1) as i32 + *in2.add(n - 1) as i32;
+            carry = if x >= radix { -1 } else { 0 };
+            for j in (1..n).rev() {
+                x = *in1.add(j - 1) as i32 + *in2.add(j - 1) as i32 - carry;
+                carry = if x >= radix { -1 } else { 0 };
+                *out.add(j) = (x - (radix & carry)) as DgtInt;
             }
-        };
-    }
-
-    if expdif == 0 && read!(in1, 0) + read!(in2, 0) >= radix {
-        let mut x = read!(in1, n - 1) + read!(in2, n - 1);
-        carry = if x >= radix { 1 } else { 0 };
-        for j in (1..n).rev() {
-            x = read!(in1, j - 1) + read!(in2, j - 1) + carry;
-            carry = if x >= radix { 1 } else { 0 };
-            out[j] = (x - carry * radix) as DgtInt;
-        }
-        out[0] = carry as DgtInt;
-    } else {
-        for j in (expdif..n).rev() {
-            let x = read!(in1, j) + read!(in2, j - expdif) + carry;
-            carry = if x >= radix { 1 } else { 0 };
-            out[j] = (x - carry * radix) as DgtInt;
-        }
-        for j in (0..expdif).rev() {
-            let x = read!(in1, j) + carry;
-            carry = if x >= radix { 1 } else { 0 };
-            out[j] = (x - carry * radix) as DgtInt;
-        }
-        if carry != 0 {
-            out.copy_within(0..(n - 1), 1);
-            out[0] = carry as DgtInt
+            *out.add(0) = (-carry) as DgtInt;
+        } else {
+            for j in (expdif..n).rev() {
+                let x = *in1.add(j) as i32 + *in2.add(j - expdif) as i32 - carry;
+                carry = if x >= radix { -1 } else { 0 };
+                *out.add(j) = (x - (radix & carry)) as DgtInt;
+            }
+            for j in (0..expdif).rev() {
+                let x = *in1.add(j) as i32 - carry;
+                carry = if x >= radix { -1 } else { 0 };
+                *out.add(j) = (x - (radix & carry)) as DgtInt;
+            }
+            if carry != 0 {
+                // shift digits right by 1 (manual memmove)
+                for j in (1..n).rev() {
+                    *out.add(j) = *out.add(j - 1);
+                }
+                *out.add(0) = (-carry) as DgtInt;
+            }
         }
     }
-    carry
+    -carry
 }
 
+/// Subtract two unsigned digit arrays (in1 - in2).
+/// Uses the C convention: borrow ∈ {0, -1}, digit = x + (radix & borrow).
+/// Returns the number of cancelled leading zeros.
 fn unexp_sub(
     n: usize,
     radix: i32,
     expdif: usize,
-    in1: Option<&[DgtInt]>,
-    in2: Option<&[DgtInt]>,
-    out: &mut [DgtInt],
+    in1: *const DgtInt,
+    in2: *const DgtInt,
+    out: *mut DgtInt,
 ) -> usize {
     let expdif = expdif.min(n);
-    let mut borrow = 0;
+    // borrow is 0 or -1 (matching C: borrow = x < 0 ? -1 : 0)
+    let mut borrow: i32 = 0;
 
-    macro_rules! read {
-        ($src:expr, $idx:expr) => {
-            if let Some(s) = $src {
-                s[$idx] as i32
-            } else {
-                out[$idx] as i32
+    // Safety: callers guarantee valid pointers for n elements.
+    // Reverse iteration makes in-place aliasing safe.
+    unsafe {
+        for j in (expdif..n).rev() {
+            let x = *in1.add(j) as i32 - *in2.add(j - expdif) as i32 + borrow;
+            borrow = if x < 0 { -1 } else { 0 };
+            *out.add(j) = (x + (radix & borrow)) as DgtInt;
+        }
+        for j in (0..expdif).rev() {
+            let x = *in1.add(j) as i32 + borrow;
+            borrow = if x < 0 { -1 } else { 0 };
+            *out.add(j) = (x + (radix & borrow)) as DgtInt;
+        }
+
+        // Count and remove leading zeros (ncancel)
+        let mut ncancel = 0;
+        for j in 0..n {
+            if *out.add(j) != 0 {
+                break;
             }
-        };
+            ncancel = j + 1;
+        }
+        if ncancel > 0 && ncancel < n {
+            for j in 0..(n - ncancel) {
+                *out.add(j) = *out.add(j + ncancel);
+            }
+            for j in (n - ncancel)..n {
+                *out.add(j) = 0;
+            }
+        }
+        ncancel
     }
-
-    for j in (expdif..n).rev() {
-        let x = read!(in1, j) - read!(in2, j - expdif) - borrow;
-        borrow = if x < 0 {
-            out[j] = (x + radix) as DgtInt;
-            1
-        } else {
-            out[j] = x as DgtInt;
-            0
-        };
-    }
-    for j in (0..expdif).rev() {
-        let x = read!(in1, j) - borrow;
-        borrow = if x < 0 {
-            out[j] = (x + radix) as DgtInt;
-            1
-        } else {
-            out[j] = x as DgtInt;
-            0
-        };
-    }
-
-    let ncancel = (0..n).take_while(|&i| out[i] == 0).count();
-    if ncancel > 0 && ncancel < n {
-        out.copy_within(ncancel.., 0);
-        out[(n - ncancel)..n].fill(0);
-    }
-    ncancel
 }

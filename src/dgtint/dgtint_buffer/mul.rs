@@ -29,7 +29,7 @@
 use super::DgtInt;
 use super::DgtIntBuffer;
 
-use crate::{fftsg};
+use crate::fftsg;
 
 impl DgtIntBuffer {
     pub fn mul(
@@ -44,85 +44,35 @@ impl DgtIntBuffer {
         tmp2fft: &mut [f64],
         tmp3fft: &mut [f64],
     ) {
-        let (sgn1, exp1) = match in1 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let (sgn2, exp2) = match in2 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let digits1 = in1.map(|r| &*r.digits);
-        let digits2 = in2.map(|r| &*r.digits);
-
-        macro_rules! read {
-            ($src:expr, $idx:expr) => {
-                if let Some(s) = $src {
-                    s[$idx] as i32
-                } else {
-                    self.digits[$idx] as i32
-                }
-            };
-        }
+        // Resolve Option<&Self> to raw pointers once at function entry.
+        let sgn1 = in1.map_or(self.sign, |r| r.sign);
+        let exp1 = in1.map_or(self.exp, |r| r.exp);
+        let sgn2 = in2.map_or(self.sign, |r| r.sign);
+        let exp2 = in2.map_or(self.exp, |r| r.exp);
+        let p1 = in1.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
+        let p2 = in2.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
 
         let mut shift = (nfft >> 1) + 1;
-        while n > shift {
-            if read!(digits1, shift) + read!(digits2, shift) != 0 {
-                break;
+        // Safety: p1/p2 point to valid buffers of length >= n.
+        unsafe {
+            while n > shift {
+                if *p1.add(shift) as i32 + *p2.add(shift) as i32 != 0 {
+                    break;
+                }
+                shift += 1;
             }
-            shift += 1;
         }
         let n_h = (n / 2 + 1).max(n.saturating_sub(shift));
         /* ---- tmp3fft = (upper) in1 * (lower) in2 ---- */
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            0,
-            sgn1,
-            exp1,
-            digits1,
-            tmp1fft,
-            &self.digits,
-        );
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            shift,
-            sgn2,
-            exp2,
-            digits2,
-            tmp3fft,
-            &self.digits,
-        );
+        mul_i2d(n, radix, nfft, 0, sgn1, exp1, p1, tmp1fft);
+        mul_i2d(n, radix, nfft, shift, sgn2, exp2, p2, tmp3fft);
         mul_cmul_nt_out(nfft, tmp1fft, tmp3fft);
         /* ---- tmp = (upper) in1 * (upper) in2 ---- */
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            0,
-            sgn2,
-            exp2,
-            digits2,
-            tmp2fft,
-            &self.digits,
-        );
+        mul_i2d(n, radix, nfft, 0, sgn2, exp2, p2, tmp2fft);
         mul_cmul_nt_d2(nfft, tmp2fft, tmp1fft);
         mul_d2i(n, radix, nfft, tmp1fft, tmp);
         /* ---- tmp3fft += (upper) in2 * (lower) in1 ---- */
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            shift,
-            sgn1,
-            exp1,
-            digits1,
-            tmp1fft,
-            &self.digits,
-        );
+        mul_i2d(n, radix, nfft, shift, sgn1, exp1, p1, tmp1fft);
         mul_cmul_nt_d1_add(nfft, tmp2fft, tmp1fft, tmp3fft);
         /* ---- out = tmp + tmp3fft ---- */
         mul_d2i(n_h, radix, nfft, tmp3fft, self);
@@ -139,52 +89,23 @@ impl DgtIntBuffer {
         tmp1fft: &mut [f64],
         tmp2fft: &mut [f64],
     ) {
-        let (insgn, inexp) = match input {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let indigits = input.map(|r| &*r.digits);
-        macro_rules! read {
-            ($src: expr, $idx: expr) => {
-                if let Some(s) = $src {
-                    s[$idx] as i32
-                } else {
-                    self.digits[$idx] as i32
-                }
-            };
-        }
+        let insgn = input.map_or(self.sign, |r| r.sign);
+        let inexp = input.map_or(self.exp, |r| r.exp);
+        let p_in = input.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
 
         let mut shift = (nfft >> 1) + 1;
-        while n > shift {
-            if read!(indigits, shift) != 0 {
-                break;
+        unsafe {
+            while n > shift {
+                if *p_in.add(shift) != 0 {
+                    break;
+                }
+                shift += 1;
             }
-            shift += 1;
         }
         let n_h = (n / 2 + 1).max(n.saturating_sub(shift));
         /* ---- tmp = 2 * (upper) in * (lower) in ---- */
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            0,
-            insgn,
-            inexp,
-            indigits,
-            tmp1fft,
-            &self.digits,
-        );
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            shift,
-            insgn,
-            inexp,
-            indigits,
-            tmp2fft,
-            &self.digits,
-        );
+        mul_i2d(n, radix, nfft, 0, insgn, inexp, p_in, tmp1fft);
+        mul_i2d(n, radix, nfft, shift, insgn, inexp, p_in, tmp2fft);
         mul_cmul(nfft, tmp1fft, tmp2fft);
         mul_d2i(n_h, radix, nfft, tmp2fft, tmp);
         tmp.add(n_h, radix, None, None);
@@ -205,51 +126,30 @@ impl DgtIntBuffer {
         in1fft: &mut [f64],
         tmpfft: &mut [f64],
     ) {
-        let (sgn1, exp1) = match in1 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let (sgn2, exp2) = match in2 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let digits1 = in1.map(|r| &*r.digits);
-        let digits2 = in2.map(|r| &*r.digits);
-        macro_rules! read {
-            ($src:expr, $idx:expr) => {
-                if let Some(r) = $src {
-                    r[$idx] as i32
-                } else {
-                    self.digits[$idx] as i32
-                }
-            };
-        }
+        let sgn1 = in1.map_or(self.sign, |r| r.sign);
+        let exp1 = in1.map_or(self.exp, |r| r.exp);
+        let sgn2 = in2.map_or(self.sign, |r| r.sign);
+        let exp2 = in2.map_or(self.exp, |r| r.exp);
+        let p1 = in1.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
+        let p2 = in2.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
 
         let mut shift = (nfft >> 1) + 1;
-        while n > shift {
-            if read!(digits2, shift) != 0 {
-                break;
+        unsafe {
+            while n > shift {
+                if *p2.add(shift) != 0 {
+                    break;
+                }
+                shift += 1;
             }
-            shift += 1;
         }
         let n_h = (n / 2 + 1).max(n.saturating_sub(shift));
         /* ---- tmp = (upper) in1 * (upper) in2 ---- */
-        mul_i2d(n, radix, nfft, 0, sgn1, exp1, digits1, in1fft, &self.digits);
-        mul_i2d(n, radix, nfft, 0, sgn2, exp2, digits2, tmpfft, &self.digits);
+        mul_i2d(n, radix, nfft, 0, sgn1, exp1, p1, in1fft);
+        mul_i2d(n, radix, nfft, 0, sgn2, exp2, p2, tmpfft);
         mul_cmul(nfft, in1fft, tmpfft);
         mul_d2i(n, radix, nfft, tmpfft, tmp);
         /* ---- out = tmp + (upper) in1 * (lower) in2 ---- */
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            shift,
-            sgn2,
-            exp2,
-            digits2,
-            tmpfft,
-            &self.digits,
-        );
+        mul_i2d(n, radix, nfft, shift, sgn2, exp2, p2, tmpfft);
         mul_cmul_nt_d1(nfft, in1fft, tmpfft);
         mul_d2i(n_h, radix, nfft, tmpfft, self);
         self.add(n, radix, None, Some(tmp));
@@ -265,45 +165,26 @@ impl DgtIntBuffer {
         nfft: usize,
         tmpfft: &mut [f64],
     ) {
-        let (sgn2, exp2) = match in2 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let digits2 = in2.map(|r| &*r.digits);
-        macro_rules! read {
-            ($src:expr, $idx:expr) => {
-                if let Some(r) = $src {
-                    r[$idx] as i32
-                } else {
-                    self.digits[$idx] as i32
-                }
-            };
-        }
+        let sgn2 = in2.map_or(self.sign, |r| r.sign);
+        let exp2 = in2.map_or(self.exp, |r| r.exp);
+        let p2 = in2.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
 
         let mut shift = (nfft >> 1) + 1;
-        while n > shift {
-            if read!(digits2, shift) != 0 {
-                break;
+        unsafe {
+            while n > shift {
+                if *p2.add(shift) != 0 {
+                    break;
+                }
+                shift += 1;
             }
-            shift += 1;
         }
         let n_h = (n / 2 + 1).max(n.saturating_sub(shift));
         /* ---- tmp = (upper) in1fft * (upper) in2 ---- */
-        mul_i2d(n, radix, nfft, 0, sgn2, exp2, digits2, tmpfft, &self.digits);
+        mul_i2d(n, radix, nfft, 0, sgn2, exp2, p2, tmpfft);
         mul_cmul_nt_d1(nfft, in1fft, tmpfft);
         mul_d2i(n, radix, nfft, tmpfft, tmp);
         /* ---- out = tmp + (upper) in1 * (lower) in2 ---- */
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            shift,
-            sgn2,
-            exp2,
-            digits2,
-            tmpfft,
-            &self.digits,
-        );
+        mul_i2d(n, radix, nfft, shift, sgn2, exp2, p2, tmpfft);
         mul_cmul_nt_d1(nfft, in1fft, tmpfft);
         mul_d2i(n_h, radix, nfft, tmpfft, self);
         self.add(n, radix, None, Some(tmp));
@@ -319,41 +200,22 @@ impl DgtIntBuffer {
         nfft: usize,
         tmpfft: &mut [f64],
     ) {
-        let (insgn, inexp) = match input {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let indigits = input.map(|r| &*r.digits);
-        macro_rules! read {
-            ($src: expr, $idx: expr) => {
-                if let Some(r) = $src {
-                    r[$idx] as i32
-                } else {
-                    self.digits[$idx] as i32
-                }
-            };
-        }
+        let insgn = input.map_or(self.sign, |r| r.sign);
+        let inexp = input.map_or(self.exp, |r| r.exp);
+        let p_in = input.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
 
         let mut shift = (nfft >> 1) + 1;
-        while n > shift {
-            if read!(indigits, shift) != 0 {
-                break;
+        unsafe {
+            while n > shift {
+                if *p_in.add(shift) != 0 {
+                    break;
+                }
+                shift += 1;
             }
-            shift += 1;
         }
         let n_h = (n / 2 + 1).max(n.saturating_sub(shift));
         /* ---- tmp = (upper) infft * (lower) in ---- */
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            shift,
-            insgn,
-            inexp,
-            indigits,
-            tmpfft,
-            &self.digits,
-        );
+        mul_i2d(n, radix, nfft, shift, insgn, inexp, p_in, tmpfft);
         mul_cmul_nt_d1(nfft, infft, tmpfft);
         mul_d2i(n_h, radix, nfft, tmpfft, tmp);
         /* ---- out = tmp + ((upper) infft)^2 ---- */
@@ -372,19 +234,15 @@ impl DgtIntBuffer {
         in1fft: &mut [f64],
         outfft: &mut [f64],
     ) {
-        let (sgn1, exp1) = match in1 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let (sgn2, exp2) = match in2 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let digits1 = in1.map(|r| &*r.digits);
-        let digits2 = in2.map(|r| &*r.digits);
+        let sgn1 = in1.map_or(self.sign, |r| r.sign);
+        let exp1 = in1.map_or(self.exp, |r| r.exp);
+        let sgn2 = in2.map_or(self.sign, |r| r.sign);
+        let exp2 = in2.map_or(self.exp, |r| r.exp);
+        let p1 = in1.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
+        let p2 = in2.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
 
-        mul_i2d(n, radix, nfft, 0, sgn1, exp1, digits1, in1fft, &self.digits);
-        mul_i2d(n, radix, nfft, 0, sgn2, exp2, digits2, outfft, &self.digits);
+        mul_i2d(n, radix, nfft, 0, sgn1, exp1, p1, in1fft);
+        mul_i2d(n, radix, nfft, 0, sgn2, exp2, p2, outfft);
         mul_cmul(nfft, in1fft, outfft);
         mul_d2i(n, radix, nfft, outfft, self);
     }
@@ -399,38 +257,19 @@ impl DgtIntBuffer {
         nfft: usize,
         outfft: &mut [f64],
     ) {
-        let (sgn2, exp2) = match in2 {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let digits2 = in2.map(|r| &*r.digits);
-        macro_rules! read {
-            ($src: expr, $idx: expr) => {
-                if let Some(r) = $src {
-                    r[$idx] as i32
-                } else {
-                    self.digits[$idx] as i32
-                }
-            };
-        }
+        let sgn2 = in2.map_or(self.sign, |r| r.sign);
+        let exp2 = in2.map_or(self.exp, |r| r.exp);
+        let p2 = in2.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
 
-        while n > shift {
-            if read!(digits2, shift) != 0 {
-                break;
+        unsafe {
+            while n > shift {
+                if *p2.add(shift) != 0 {
+                    break;
+                }
+                shift += 1;
             }
-            shift += 1;
         }
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            shift,
-            sgn2,
-            exp2,
-            digits2,
-            outfft,
-            &self.digits,
-        );
+        mul_i2d(n, radix, nfft, shift, sgn2, exp2, p2, outfft);
         mul_cmul_nt_d1(nfft, in1fft, outfft);
         mul_d2i(n, radix, nfft, outfft, self);
     }
@@ -443,23 +282,11 @@ impl DgtIntBuffer {
         nfft: usize,
         outfft: &mut [f64],
     ) {
-        let (insgn, inexp) = match input {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let indigits = input.map(|r| &*r.digits);
+        let insgn = input.map_or(self.sign, |r| r.sign);
+        let inexp = input.map_or(self.exp, |r| r.exp);
+        let p_in = input.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
 
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            0,
-            insgn,
-            inexp,
-            indigits,
-            outfft,
-            &self.digits,
-        );
+        mul_i2d(n, radix, nfft, 0, insgn, inexp, p_in, outfft);
         mul_csqu(nfft, outfft);
         mul_d2i(n, radix, nfft, outfft, self);
     }
@@ -473,23 +300,11 @@ impl DgtIntBuffer {
         infft: &mut [f64],
         outfft: &mut [f64],
     ) {
-        let (insgn, inexp) = match input {
-            Some(r) => (r.sign, r.exp),
-            None => (self.sign, self.exp),
-        };
-        let indigits = input.map(|r| &*r.digits);
+        let insgn = input.map_or(self.sign, |r| r.sign);
+        let inexp = input.map_or(self.exp, |r| r.exp);
+        let p_in = input.map_or(self.digits.as_ptr(), |r| r.digits.as_ptr());
 
-        mul_i2d(
-            n,
-            radix,
-            nfft,
-            0,
-            insgn,
-            inexp,
-            indigits,
-            infft,
-            &self.digits,
-        );
+        mul_i2d(n, radix, nfft, 0, insgn, inexp, p_in, infft);
         mul_csqu_save_d1(nfft, infft, outfft);
         mul_d2i(n, radix, nfft, outfft, self);
     }
@@ -523,25 +338,17 @@ fn mul_i2d(
     shift: usize,
     insgn: i8,
     inexp: i32,
-    indigits: Option<&[DgtInt]>,
+    p_in: *const DgtInt,
     dout: &mut [f64],
-    fallback: &[DgtInt],
 ) {
-    macro_rules! read {
-        ($src:expr, $idx:expr) => {
-            if let Some(s) = $src {
-                s[$idx] as i32
-            } else {
-                fallback[$idx] as i32
-            }
-        };
-    }
-
+    // Safety: caller guarantees p_in points to a valid buffer of at least n elements.
     let (ndata, topdgt) = if n > shift {
-        (
-            ((nfft >> 1) + 1).min(n.saturating_sub(shift)),
-            read!(indigits, shift),
-        )
+        unsafe {
+            (
+                ((nfft >> 1) + 1).min(n.saturating_sub(shift)),
+                *p_in.add(shift) as i32,
+            )
+        }
     } else {
         (0, 0)
     };
@@ -550,13 +357,15 @@ fn mul_i2d(
     /* ---- abs(dout[j]) <= radix/2 (to keep FFT precision) ---- */
     if ndata > 1 {
         let radix_2 = radix / 2;
-        let mut carry = 0;
-        for j in (2..ndata).rev() {
-            let x = read!(indigits, j + shift) - carry;
-            carry = if x >= radix_2 { -1 } else { 0 };
-            dout[j + 1] = (x - (radix & carry)) as f64;
+        let mut carry: i32 = 0; // 0 or -1 (C convention)
+        unsafe {
+            for j in (2..ndata).rev() {
+                let x = *p_in.add(j + shift) as i32 - carry;
+                carry = if x >= radix_2 { -1 } else { 0 };
+                dout[j + 1] = (x - (radix & carry)) as f64;
+            }
+            dout[2] = (*p_in.add(shift + 1) as i32 - carry) as f64;
         }
-        dout[2] = (read!(indigits, shift + 1) - carry) as f64;
     }
     dout[1] = topdgt as f64;
     dout[0] = (inexp - shift as i32) as f64;
