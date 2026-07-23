@@ -1,18 +1,30 @@
-//! This file is a Rust translation (port) of the original C code.
-//! 
-//! Original Copyright (C) 1999 Takuya OOURA (http://momonga.t.u-tokyo.ac.jp/~ooura/fft.html)
-//! Modifications Copyright (C) 2004, 2006 Dara Hazeghi (http://www.myownlittleworld.com/...)
-//! 
-//! Rust port and additional modifications Copyright (C) 2026 W.Z
-//! 
-//! This program is free software: you can redistribute it and/or modify
-//! it under the terms of the MIT License
-//! (or at your option) any later version, in accordance with the original 
-//! license of the original package which permits use, copy, modification 
-//! for any purpose without fee.
-//! 
-//! The above copyright notices and this permission notice shall be included 
-//! in all copies or substantial portions of the Software.
+//! Rust port of the PI (π) calculation program originally written in C.
+//!
+//! This work is based on the original C implementation and subsequent
+//! modifications by the following authors:
+//!
+//! - Original Copyright (C) 1999 Takuya OOURA <ooura@mmm.t.u-tokyo.ac.jp>
+//! - Modifications Copyright (C) 2004, 2006 Dara Hazeghi <dhazeghi@yahoo.com>
+//!
+//! Rust port and additional changes Copyright (C) 2026 W.Z <xlwzforever@outlook.com>
+//!
+//! Permission is hereby granted, free of charge, to any person obtaining a copy
+//! of this software and associated documentation files (the "Software"), to deal
+//! in the Software without restriction, including without limitation the rights
+//! to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+//! copies of the Software, and to permit persons to whom the Software is
+//! furnished to do so, subject to the following conditions:
+//!
+//! The above copyright notices and this permission notice shall be included in
+//! all copies or substantial portions of the Software.
+//!
+//! THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+//! IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+//! FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+//! AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+//! LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+//! OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+//! SOFTWARE.
 
 mod dgtint;
 
