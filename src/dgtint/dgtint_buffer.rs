@@ -59,4 +59,32 @@ impl DgtIntBuffer {
     }
 }
 
+/// Truncating `f64 -> i32` conversion, mirroring the C original's plain
+/// `(int)` casts. The value must be finite and in `[-(2^31), 2^31)`; the
+/// digit algorithms guarantee this by construction, and debug builds assert
+/// it so any future violation is caught immediately.
+#[inline]
+pub(crate) fn fp_to_i32(x: f64) -> i32 {
+    debug_assert!(x.is_finite(), "fp_to_i32: non-finite value {x}");
+    debug_assert!(
+        x >= -2147483648.0 && x < 2147483648.0,
+        "fp_to_i32: value {x} out of i32 range"
+    );
+    unsafe { x.to_int_unchecked() }
+}
+
+/// Truncating `f64 -> i16` conversion, mirroring the C original's plain
+/// `(DGTINT)` casts. Values are always digits in `[0, radix)` with
+/// `radix <= 10000`, so this is in range by construction; debug builds assert
+/// it anyway.
+#[inline]
+pub(crate) fn fp_to_i16(x: f64) -> i16 {
+    debug_assert!(x.is_finite(), "fp_to_i16: non-finite value {x}");
+    debug_assert!(
+        x >= -32768.0 && x < 32768.0,
+        "fp_to_i16: value {x} out of i16 range"
+    );
+    unsafe { x.to_int_unchecked() }
+}
+
 pub use mul::mul_radix_test;

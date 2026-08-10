@@ -511,23 +511,27 @@ fn mul_d2i(n: usize, radix: i32, nfft: usize, din: &mut [f64], out: &mut DgtIntB
         }
     }
     x = d1_radix2 * (scale * x + 0.5);
-    let mut carry2 = x as i32 - 1;
-    let mut carry = (radix as f64 * (x - carry2 as f64) + 0.5) as i32;
+    // Digit extraction keeps these values inside [0, radix), matching the C
+    // original's plain `(int)` casts. `fp_to_i32` skips the saturating/clamping
+    // codegen that `as i32` produces (the main performance gap vs C) and
+    // asserts the invariant in debug builds.
+    let mut carry2 = super::fp_to_i32(x) - 1;
+    let mut carry = super::fp_to_i32(radix as f64 * (x - carry2 as f64) + 0.5);
     for j in (2..=ndata).rev() {
         x = d1_radix2 * (scale * din[j - shift] + carry as f64 + 0.5);
         carry = carry2;
-        carry2 = x as i32 - 1;
+        carry2 = super::fp_to_i32(x) - 1;
         x = radix as f64 * (x - carry2 as f64);
-        let carry1 = x as i32;
-        out.digits[j - 1] = (radix as f64 * (x - carry1 as f64)) as DgtInt;
+        let carry1 = super::fp_to_i32(x);
+        out.digits[j - 1] = super::fp_to_i16(radix as f64 * (x - carry1 as f64));
         carry += carry1;
     }
     x = carry as f64 + radix as f64 * carry2 as f64 + 0.5;
     if shift == 0 {
         x += scale * din[1];
     }
-    carry = (d1_radix * x) as i32;
-    out.digits[0] = (x - radix as f64 * carry as f64) as DgtInt;
+    carry = super::fp_to_i32(d1_radix * x);
+    out.digits[0] = super::fp_to_i16(x - radix as f64 * carry as f64);
     if carry > 0 {
         out.digits.copy_within(0..n - 1, 1);
         out.digits[0] = carry as DgtInt;
@@ -535,8 +539,8 @@ fn mul_d2i(n: usize, radix: i32, nfft: usize, din: &mut [f64], out: &mut DgtIntB
     }
     /* ---- output of exp, sgn ---- */
     x = din[0] + shift as f64 + 0.5;
-    let shift = x as i32 - 1;
-    out.exp = shift + (x - shift as f64) as i32;
+    let shift = super::fp_to_i32(x) - 1;
+    out.exp = shift + super::fp_to_i32(x - shift as f64);
     out.sign = if topdgt > 0.5 { 1 } else { -1 };
     if out.digits[0] == 0 {
         out.sign = 0;
@@ -558,9 +562,9 @@ fn mul_d2i_test(radix: i32, nfft: usize, din: &mut [f64]) -> f64 {
     for elem in din[2..=nfft + 1].iter().rev() {
         x = d1_radix2 * (scale * *elem + carry as f64 + 0.5);
         carry = carry2;
-        carry2 = x as i32 - 1;
+        carry2 = super::fp_to_i32(x) - 1;
         x = radix as f64 * (x - carry2 as f64);
-        let carry1 = x as i32;
+        let carry1 = super::fp_to_i32(x);
         x = radix as f64 * (x - carry1 as f64);
         carry += carry1;
         x = x - 0.5 - x.trunc();

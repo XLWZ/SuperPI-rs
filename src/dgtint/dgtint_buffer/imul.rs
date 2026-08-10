@@ -131,8 +131,8 @@ fn unsgn_imul(
     unsafe {
         for j in (0..n).rev() {
             let x = din2 * (*p_in.add(j) as i32) as f64 + carry as f64 + 0.5;
-            carry = (d1_radix * x) as i32;
-            *p_out.add(j) = (x - dradix * carry as f64) as DgtInt;
+            carry = super::fp_to_i32(d1_radix * x);
+            *p_out.add(j) = super::fp_to_i16(x - dradix * carry as f64);
         }
     }
     let mut shift = 0;
@@ -144,7 +144,7 @@ fn unsgn_imul(
     *out_exp = exp1 + shift as i32;
     if shift > 0 {
         while shift > n {
-            carry = (d1_radix * carry as f64 + 0.5) as i32;
+            carry = super::fp_to_i32(d1_radix * carry as f64 + 0.5);
             shift -= 1;
         }
         unsafe {
@@ -154,8 +154,8 @@ fn unsgn_imul(
             }
             for j in (0..shift).rev() {
                 x = carry as f64 + 0.5;
-                carry = (d1_radix * x) as i32;
-                *p_out.add(j) = (x - dradix * carry as f64) as DgtInt;
+                carry = super::fp_to_i32(d1_radix * x);
+                *p_out.add(j) = super::fp_to_i16(x - dradix * carry as f64);
             }
         }
     }
@@ -188,8 +188,8 @@ fn unsgn_idiv(
             }
         }
         x += 0.5;
-        let mut ix = (d1_in2 * x) as i32;
-        let mut carry = (x - din2 * ix as f64) as i32;
+        let mut ix = super::fp_to_i32(d1_in2 * x);
+        let mut carry = super::fp_to_i32(x - din2 * ix as f64);
         *p_out.add(0) = ix as DgtInt;
         shift -= 1;
         *out_exp = exp1 - (shift as i32);
@@ -198,14 +198,14 @@ fn unsgn_idiv(
         }
         for j in 1..(n - shift) {
             x = *p_in.add(j + shift) as i32 as f64 + dradix * carry as f64 + 0.5;
-            ix = (d1_in2 * x) as i32;
-            carry = (x - din2 * ix as f64) as i32;
+            ix = super::fp_to_i32(d1_in2 * x);
+            carry = super::fp_to_i32(x - din2 * ix as f64);
             *p_out.add(j) = ix as DgtInt;
         }
         for j in (n - shift)..n {
             x = dradix * carry as f64 + 0.5;
-            ix = (d1_in2 * x) as i32;
-            carry = (x - din2 * ix as f64) as i32;
+            ix = super::fp_to_i32(d1_in2 * x);
+            carry = super::fp_to_i32(x - din2 * ix as f64);
             *p_out.add(j) = ix as DgtInt;
         }
     }

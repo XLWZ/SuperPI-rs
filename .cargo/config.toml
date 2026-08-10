@@ -1,0 +1,10 @@
+# Ties binaries to the build machine's CPU and enables FMA contraction
+# (matching GCC's default `-ffp-contract=fast` used by the C original).
+# Remove `target-cpu=native` if you need portable binaries.
+[build]
+rustflags = [
+    "-C",
+    "target-cpu=native",
+    "-C",
+    "llvm-args=-fp-contract=fast",
+]

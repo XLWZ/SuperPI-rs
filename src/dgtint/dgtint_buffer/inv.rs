@@ -278,7 +278,7 @@ fn invisqrt_init(n: usize, radix: i32, input: i32, out: &mut DgtIntBuffer) {
 fn unexp_d2mp(n: usize, radix: i32, mut din: f64, out: &mut [DgtInt]) {
     let mut x;
     for out_digit in out[0..n].iter_mut() {
-        x = din as i32;
+        x = super::fp_to_i32(din);
         if x >= radix {
             x = radix - 1;
             din = radix as f64;
